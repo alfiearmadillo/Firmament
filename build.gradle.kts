@@ -195,7 +195,6 @@ val gameTestSourceSet by sourceSets.named("gametest") {
 
 val sodiumSourceSet = createIsolatedSourceSet("sodium")
 val yaclSourceSet = createIsolatedSourceSet("yacl")
-val wildfireGenderSourceSet = createIsolatedSourceSet("wildfireGender")
 val jadeSourceSet = createIsolatedSourceSet("jade")
 val modmenuSourceSet = createIsolatedSourceSet("modmenu")
 val reiSourceSet = createIsolatedSourceSet("rei")
@@ -256,8 +255,6 @@ dependencies {
 	runtimeOnly(libs.fabric.api.deprecated)
 
 	(irisSourceSet.implementationConfigurationName)(libs.iris)
-	(wildfireGenderSourceSet.implementationConfigurationName)(libs.femalegender)
-	(wildfireGenderSourceSet.implementationConfigurationName)(customTexturesSourceSet.output)
 	(sodiumSourceSet.implementationConfigurationName)(libs.sodium)
 	(sodiumSourceSet.implementationConfigurationName)(customTexturesSourceSet.output)
 	(jadeSourceSet.implementationConfigurationName)(libs.jade)
@@ -274,7 +271,6 @@ dependencies {
 	// Dev environment preinstalled mods
 	runtimeOnly(libs.devauth)
 	runtimeOnly(libs.modmenu)
-	runtimeOnly(libs.noChatRestrictions)
 
 	testImplementation("net.fabricmc:fabric-loader-junit:${libs.versions.fabric.loader.get()}")
 	testAgent(files(tasks.getByPath(":testagent:jar")))
