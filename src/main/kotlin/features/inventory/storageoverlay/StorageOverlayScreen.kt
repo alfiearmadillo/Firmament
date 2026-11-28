@@ -16,6 +16,7 @@ import io.github.notenoughupdates.moulconfig.observer.Property
 import java.util.TreeSet
 import me.shedaniel.math.Point
 import me.shedaniel.math.Rectangle
+import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
@@ -358,7 +359,7 @@ class StorageOverlayScreen : Screen(Component.literal("")) {
 		if (getScrollPanelInner().contains(mouseX, mouseY)) {
 			val data = StorageOverlay.Data.data
 			layoutedForEach(data) { rect, page, _ ->
-				if (rect.contains(mouseX, mouseY) && activePage != page && click.button() == 0) {
+				if (rect.contains(mouseX, mouseY) && activePage != page && click.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 					page.navigateTo()
 					return true
 				}
@@ -402,7 +403,7 @@ class StorageOverlayScreen : Screen(Component.literal("")) {
 				controlComponent,
 				measurements.controlX, measurements.controlY,
 				CONTROL_WIDTH, CONTROL_HEIGHT,
-				KeyboardEvent.KeyPressed(input.input(), input.scancode, false)
+				KeyboardEvent.KeyPressed(input.input(), input.keycode(), false)
 			)
 		) {
 			return true
@@ -419,7 +420,7 @@ class StorageOverlayScreen : Screen(Component.literal("")) {
 				controlComponent,
 				measurements.controlX, measurements.controlY,
 				CONTROL_WIDTH, CONTROL_HEIGHT,
-				KeyboardEvent.KeyPressed(input.input(), input.scancode, true)
+				KeyboardEvent.KeyPressed(input.input(), input.keycode(), true)
 			)
 		) {
 			return true

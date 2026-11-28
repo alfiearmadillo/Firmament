@@ -1,6 +1,5 @@
 package moe.nea.firmament.features.inventory
 
-import org.lwjgl.glfw.GLFW
 import kotlin.math.absoluteValue
 import kotlin.time.Duration.Companion.milliseconds
 import com.mojang.blaze3d.platform.InputConstants

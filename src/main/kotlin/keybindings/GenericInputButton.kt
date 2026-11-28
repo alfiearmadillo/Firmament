@@ -1,6 +1,7 @@
 package moe.nea.firmament.keybindings
 
-import org.lwjgl.glfw.GLFW
+import java.nio.FloatBuffer
+import org.lwjgl.sdl.SDLMouse
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -38,9 +39,8 @@ sealed interface GenericInputButton {
 			JsonElement.serializer().serialize(
 				encoder,
 				when (value) {
-					is KeyCodeButton -> buildJsonObject { put("keyCode", value.keyCode) }
-					is MouseButton -> buildJsonObject { put("mouse", value.mouseButton) }
-					is ScanCodeButton -> buildJsonObject { put("scanCode", value.scanCode) }
+					is KeyCodeButton -> buildJsonObject { put("sdlKey", value.key) }
+					is MouseButton -> buildJsonObject { put("sdlMouse", value.mouseButton) }
 					Unbound -> JsonNull
 				})
 		}
@@ -50,33 +50,38 @@ sealed interface GenericInputButton {
 			if (element is JsonNull)
 				return Unbound
 			require(element is JsonObject)
-			(element["keyCode"] as? JsonPrimitive)?.let {
+			(element["sdlKey"] as? JsonPrimitive)?.let {
 				return KeyCodeButton(it.int)
 			}
-			(element["mouse"] as? JsonPrimitive)?.let {
+			(element["sdlMouse"] as? JsonPrimitive)?.let {
 				return MouseButton(it.int)
 			}
-			(element["scanCode"] as? JsonPrimitive)?.let {
-				return ScanCodeButton(it.int)
+			// Bindings saved before the GLFW -> SDL switch in 26.3
+			(element["keyCode"] as? JsonPrimitive)?.let {
+				return LegacyGlfwInput.keyToButton(it.int)
 			}
+			(element["mouse"] as? JsonPrimitive)?.let {
+				return MouseButton(LegacyGlfwInput.mouseToSdl(it.int))
+			}
+			// Platform specific scancodes can not be translated.
+			if (element["scanCode"] != null)
+				return Unbound
 			error("Could not parse GenericInputButton: $element")
 		}
 	}
 
 	companion object {
 
-		fun of(event: KeyEvent) = ofKeyAndScan(event.input(), event.scancode)
-		fun escape() = ofKeyCode(GLFW.GLFW_KEY_ESCAPE)
-		fun ofKeyCode(keyCode: Int): GenericInputButton = KeyCodeButton(keyCode)
-		fun ofScanCode(scanCode: Int): GenericInputButton = ScanCodeButton(scanCode)
-		fun ofScanCodeFromKeyCode(keyCode: Int): GenericInputButton = ScanCodeButton(GLFW.glfwGetKeyScancode(keyCode))
+		fun of(event: KeyEvent) = ofKey(event.input())
+		fun escape() = ofKey(InputConstants.KEY_ESCAPE)
+
+		/**
+		 * @param key an SDL scancode, as used by the `InputConstants.KEY_*` constants and [KeyEvent.input]
+		 */
+		fun ofKey(key: Int): GenericInputButton = if (key == UNKNOWN_KEY) Unbound else KeyCodeButton(key)
 		fun unbound(): GenericInputButton = Unbound
 		fun mouse(mouseButton: Int): GenericInputButton = MouseButton(mouseButton)
-		fun ofKeyAndScan(keyCode: Int, scanCode: Int): GenericInputButton {
-			if (keyCode == GLFW.GLFW_KEY_UNKNOWN)
-				return ofScanCode(scanCode)
-			return ofKeyCode(keyCode) // TODO: should i always upgrade to a scanCode?
-		}
+		private const val UNKNOWN_KEY = 0
 	}
 
 	data object Unbound : GenericInputButton {
@@ -101,47 +106,40 @@ sealed interface GenericInputButton {
 		}
 
 		override fun isPressed(): Boolean {
-			return GLFW.glfwGetMouseButton(MC.window.handle(), mouseButton) == GLFW.GLFW_PRESS
+			// Vanilla only tracks the first three buttons
+			val buttons = SDLMouse.SDL_GetMouseState(null as FloatBuffer?, null as FloatBuffer?)
+			return buttons and (1 shl (mouseButton - 1)) != 0
 		}
 	}
 
+	/**
+	 * @param key an SDL scancode, as used by the `InputConstants.KEY_*` constants
+	 */
 	data class KeyCodeButton(
-		val keyCode: Int
+		val key: Int
 	) : GenericInputButton {
 		override fun toInputKey(): InputConstants.Key {
-			return InputConstants.Type.KEYSYM.getOrCreate(keyCode)
+			return InputConstants.Type.KEYBOARD.getOrCreate(key)
 		}
 
 		override fun isPressed(): Boolean {
-			return InputConstants.isKeyDown(MC.window, keyCode)
+			return InputConstants.isKeyDown(key)
 		}
 
 		override fun isCtrl(): Boolean {
-			return keyCode in InputModifiers.controlKeys
+			return key in InputModifiers.controlKeys
 		}
 
 		override fun isAlt(): Boolean {
-			return keyCode in InputModifiers.altKeys
+			return key in InputModifiers.altKeys
 		}
 
 		override fun isShift(): Boolean {
-			return keyCode in InputModifiers.shiftKeys
+			return key in InputModifiers.shiftKeys
 		}
 
 		override fun isSuper(): Boolean {
-			return keyCode in InputModifiers.superKeys
-		}
-	}
-
-	data class ScanCodeButton(
-		val scanCode: Int
-	) : GenericInputButton {
-		override fun toInputKey(): InputConstants.Key {
-			return InputConstants.Type.SCANCODE.getOrCreate(scanCode)
-		}
-
-		override fun isPressed(): Boolean {
-			return FirmamentKeyboardState.isScancodeDown(scanCode)
+			return key in InputModifiers.superKeys
 		}
 	}
 
@@ -177,15 +175,10 @@ sealed interface GenericInputAction {
 	}
 
 	data class KeyboardInput(
-		val keyCode: Int,
-		val scanCode: Int,
+		val key: Int,
 	) : GenericInputAction {
 		override fun matches(inputButton: GenericInputButton): Boolean {
-			return when (inputButton) {
-				is GenericInputButton.KeyCodeButton -> inputButton.keyCode == keyCode
-				is GenericInputButton.ScanCodeButton -> inputButton.scanCode == scanCode
-				else -> false
-			}
+			return inputButton is GenericInputButton.KeyCodeButton && inputButton.key == key
 		}
 	}
 
@@ -199,10 +192,10 @@ sealed interface GenericInputAction {
 		@JvmStatic
 		fun of(input: net.minecraft.client.input.MouseButtonInfo): GenericInputAction = mouse(input.button)
 		@JvmStatic
-		fun of(input: KeyEvent): GenericInputAction = key(input.input(), input.scancode)
+		fun of(input: KeyEvent): GenericInputAction = key(input.input())
 
 		@JvmStatic
-		fun key(keyCode: Int, scanCode: Int): GenericInputAction = KeyboardInput(keyCode, scanCode)
+		fun key(key: Int): GenericInputAction = KeyboardInput(key)
 	}
 }
 
@@ -211,22 +204,18 @@ data class InputModifiers(
 	val modifiers: Int
 ) {
 	companion object {
+		// Firmament's own flags. These match the old GLFW values, so previously saved bindings stay valid.
+		private const val FLAG_SHIFT = 1
+		private const val FLAG_CONTROL = 2
+		private const val FLAG_ALT = 4
+		private const val FLAG_SUPER = 8
+
 		@JvmStatic
 		fun current(): InputModifiers {
-			val h = MC.window
-			val ctrl = if (MacosUtil.IS_MACOS) {
-				InputConstants.isKeyDown(h, GLFW.GLFW_KEY_LEFT_SUPER)
-					|| InputConstants.isKeyDown(h, GLFW.GLFW_KEY_RIGHT_SUPER)
-			} else InputConstants.isKeyDown(h, GLFW.GLFW_KEY_LEFT_CONTROL)
-				|| InputConstants.isKeyDown(h, GLFW.GLFW_KEY_RIGHT_CONTROL)
-			val shift = InputConstants.isKeyDown(h, GLFW.GLFW_KEY_LEFT_SHIFT) || InputConstants.isKeyDown(
-				h,
-				GLFW.GLFW_KEY_RIGHT_SHIFT
-			)
-			val alt = InputConstants.isKeyDown(h, GLFW.GLFW_KEY_LEFT_ALT)
-				|| InputConstants.isKeyDown(h, GLFW.GLFW_KEY_RIGHT_ALT)
-			val `super` = InputConstants.isKeyDown(h, GLFW.GLFW_KEY_LEFT_SUPER)
-				|| InputConstants.isKeyDown(h, GLFW.GLFW_KEY_RIGHT_SUPER)
+			val ctrl = controlKeys.any { InputConstants.isKeyDown(it) }
+			val shift = shiftKeys.any { InputConstants.isKeyDown(it) }
+			val alt = altKeys.any { InputConstants.isKeyDown(it) }
+			val `super` = superKeys.any { InputConstants.isKeyDown(it) }
 			return of(
 				ctrl = ctrl,
 				shift = shift,
@@ -236,14 +225,14 @@ data class InputModifiers(
 		}
 
 
-		val superKeys = listOf(GLFW.GLFW_KEY_LEFT_SUPER, GLFW.GLFW_KEY_RIGHT_SUPER)
+		val superKeys = listOf(InputConstants.KEY_LGUI, InputConstants.KEY_RGUI)
 		val controlKeys = if (MacosUtil.IS_MACOS) {
-			listOf(GLFW.GLFW_KEY_LEFT_SUPER, GLFW.GLFW_KEY_RIGHT_SUPER)
+			listOf(InputConstants.KEY_LGUI, InputConstants.KEY_RGUI)
 		} else {
-			listOf(GLFW.GLFW_KEY_LEFT_CONTROL, GLFW.GLFW_KEY_RIGHT_CONTROL)
+			listOf(InputConstants.KEY_LCONTROL, InputConstants.KEY_RCONTROL)
 		}
-		val shiftKeys = listOf(GLFW.GLFW_KEY_LEFT_SHIFT, GLFW.GLFW_KEY_RIGHT_SHIFT)
-		val altKeys = listOf(GLFW.GLFW_KEY_LEFT_ALT, GLFW.GLFW_KEY_RIGHT_ALT)
+		val shiftKeys = listOf(InputConstants.KEY_LSHIFT, InputConstants.KEY_RSHIFT)
+		val altKeys = listOf(InputConstants.KEY_LALT, InputConstants.KEY_RALT)
 
 		fun of(
 			vararg useNamedArgs: Boolean,
@@ -254,33 +243,35 @@ data class InputModifiers(
 		): InputModifiers {
 			require(useNamedArgs.isEmpty())
 			return InputModifiers(
-				(if (ctrl) GLFW.GLFW_MOD_CONTROL else 0)
-					or (if (shift) GLFW.GLFW_MOD_SHIFT else 0)
-					or (if (alt) GLFW.GLFW_MOD_ALT else 0)
-					or (if (`super`) GLFW.GLFW_MOD_SUPER else 0)
+				(if (ctrl) FLAG_CONTROL else 0)
+					or (if (shift) FLAG_SHIFT else 0)
+					or (if (alt) FLAG_ALT else 0)
+					or (if (`super`) FLAG_SUPER else 0)
 			)
 		}
 
 		fun ofKeyCodes(vararg keys: Int): InputModifiers {
-			var mods = 0
-			for (key in keys) {
-				if (key in superKeys)
-					mods = mods or GLFW.GLFW_MOD_SUPER
-				if (key in controlKeys)
-					mods = mods or GLFW.GLFW_MOD_CONTROL
-				if (key in altKeys)
-					mods = mods or GLFW.GLFW_MOD_ALT
-				if (key in shiftKeys)
-					mods = mods or GLFW.GLFW_MOD_SHIFT
-			}
-			return of(mods)
+			return of(
+				ctrl = keys.any { it in controlKeys },
+				shift = keys.any { it in shiftKeys },
+				alt = keys.any { it in altKeys },
+				`super` = keys.any { it in superKeys },
+			)
 		}
 
+		/**
+		 * @param modifiers the modifier mask of a vanilla input event (`InputConstants.MOD_*`)
+		 */
 		@JvmStatic
-		fun of(modifiers: Int) = InputModifiers(modifiers)
+		fun of(modifiers: Int) = of(
+			ctrl = modifiers and InputConstants.MOD_CONTROL != 0,
+			shift = modifiers and InputConstants.MOD_SHIFT != 0,
+			alt = modifiers and InputConstants.MOD_ALT != 0,
+			`super` = modifiers and InputConstants.MOD_SUPER != 0,
+		)
 
 		@JvmStatic
-		fun of(input: InputWithModifiers) = InputModifiers(input.modifiers())
+		fun of(input: InputWithModifiers) = of(input.modifiers())
 
 		fun none(): InputModifiers {
 			return InputModifiers(0)
@@ -288,7 +279,7 @@ data class InputModifiers(
 
 		fun ofKey(button: GenericInputButton): InputModifiers {
 			return when (button) {
-				is GenericInputButton.KeyCodeButton -> ofKeyCodes(button.keyCode)
+				is GenericInputButton.KeyCodeButton -> ofKeyCodes(button.key)
 				else -> none()
 			}
 		}
@@ -305,10 +296,10 @@ data class InputModifiers(
 	fun isEmpty() = modifiers == 0
 
 	fun getFlag(flag: Int) = modifiers and flag != 0
-	val ctrl get() = getFlag(GLFW.GLFW_MOD_CONTROL) // TODO: consult someone on control vs command again
-	val shift get() = getFlag(GLFW.GLFW_MOD_SHIFT)
-	val alt get() = getFlag(GLFW.GLFW_MOD_ALT)
-	val `super` get() = getFlag(GLFW.GLFW_MOD_SUPER)
+	val ctrl get() = getFlag(FLAG_CONTROL) // TODO: consult someone on control vs command again
+	val shift get() = getFlag(FLAG_SHIFT)
+	val alt get() = getFlag(FLAG_ALT)
+	val `super` get() = getFlag(FLAG_SUPER)
 
 	override fun toString(): String {
 		return listOfNotNull(

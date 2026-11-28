@@ -5,6 +5,7 @@ import io.github.notenoughupdates.moulconfig.gui.GuiImmediateContext
 import io.github.notenoughupdates.moulconfig.gui.MouseEvent
 import io.github.notenoughupdates.moulconfig.observer.GetSetter
 import io.github.notenoughupdates.moulconfig.platform.MoulConfigRenderContext
+import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.renderer.RenderPipelines
 import moe.nea.firmament.Firmament
 
@@ -39,14 +40,14 @@ class CheckboxComponent<T>(
 
 	override fun mouseEvent(mouseEvent: MouseEvent, context: GuiImmediateContext): Boolean {
 		if (mouseEvent is MouseEvent.Click) {
-			if (isClicking && !mouseEvent.mouseState && mouseEvent.mouseButton == 0) {
+			if (isClicking && !mouseEvent.mouseState && mouseEvent.mouseButton == InputConstants.MOUSE_BUTTON_LEFT) {
 				isClicking = false
 				if (context.isHovered)
 					state.set(value)
 				blur()
 				return true
 			}
-			if (mouseEvent.mouseState && mouseEvent.mouseButton == 0 && context.isHovered) {
+			if (mouseEvent.mouseState && mouseEvent.mouseButton == InputConstants.MOUSE_BUTTON_LEFT && context.isHovered) {
 				requestFocus()
 				isClicking = true
 				return true
