@@ -42,9 +42,8 @@ object SaveCursorPosition {
 			(lastPosition.middle.first - middleX).absoluteValue < 1 &&
 			(lastPosition.middle.second - middleY).absoluteValue < 1
 		) {
-			InputConstants.grabOrReleaseMouse(
+			InputConstants.releaseMouse(
 				MC.window,
-				InputConstants.CURSOR_NORMAL,
 				lastPosition.cursor.first,
 				lastPosition.cursor.second
 			)

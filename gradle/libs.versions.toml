@@ -25,7 +25,7 @@ reidev = "33d8900cd6621816680634fcbae2dd07f1cffbd3"
 loom = "1.13.457" # TODO: port back to architectury (and) 1.9.424
 
 # Update from https://modrinth.com/mod/sodium/versions?l=fabric
-sodium = "mc26.3-0.9.3-fabric"
+sodium = "mc26.3-0.9.2-fabric"
 
 # Update from https://modrinth.com/mod/iris/versions?l=fabric
 iris = "1.11.7+26.3-fabric"
